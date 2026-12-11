@@ -1038,13 +1038,15 @@
   function splitLine(line) {
     const isbn = onlyIsbn(line);
     if (/^[\d\s\-xX]{10,17}$/.test(line) && /^(97[89]\d{10}|\d{9}[\dX])$/.test(isbn)) return { title: '', author: '', isbn };
-    let m = line.match(/^(.+?)\s+[-–—|\/]\s+(.+)$/);
-    if (m) {
+    // colonne separate da trattini o barre (anche tabelle lette da un PDF): via numeri, anni e pagine
+    const seg = line.split(/\s+[-–—|\/]\s+/).map((x) => unquote(x)).filter((x) => x && !/^\d{1,5}(\s*(pp?\.?|pagine))?$/i.test(x));
+    if (seg.length >= 2) {
       // «Titolo - Autore» oppure «Autore - Titolo»
-      const [a, b] = [unquote(m[1]), unquote(m[2])];
+      const [a, b] = seg;
       return looksName(a) && !looksName(b) ? { title: b, author: a } : { title: a, author: b };
     }
-    m = line.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+    if (seg.length === 1 && seg[0] !== line) line = seg[0];
+    const m = line.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
     if (m && looksName(m[2])) return { title: unquote(m[1]), author: m[2].trim() };
     // «Titolo di Nome Cognome» (almeno due parole, per non spezzare «La coscienza di Zeno») e «Titolo, Autore»
     for (const [sep, minWords] of [[/\s+(?:di|by)\s+/gi, 2], [/,\s+/g, 1]]) {
@@ -1074,8 +1076,8 @@
       out = rows.slice(1).map((r) => ({ title: unquote(r[ti] || ''), author: ai >= 0 ? (r[ai] || '').trim() : '', isbn: ii >= 0 ? onlyIsbn(r[ii]) : '' })).filter((x) => x.title || x.isbn);
     } else {
       out = text.split('\n')
-        .map((l) => l.replace(/^\s*(?:[-*•·–—>]+|\d{1,3}\s*[.)\]:]|\[[ xX]?\])\s*/, '').trim())
-        .filter((l) => l.length > 1 && !/^#/.test(l))
+        .map((l) => l.replace(/^\s*(?:[-*•·–—>]+|\d{1,3}\s*[.)\]:]|\d{1,3}\s+[-–—|]|\[[ xX]?\])\s*/, '').trim())
+        .filter((l) => l.length > 1 && !/^#/.test(l) && !/^\d{1,4}$/.test(l) && !/^(pag(ina)?\.?|page)\s*\d+/i.test(l) && !/^(n\.?\s*[-–—|]?\s*)?(titolo|title)\b[\s\S]*\b(autore|author)/i.test(l))
         .map(splitLine);
     }
     const seen = new Set();
@@ -1096,10 +1098,68 @@
   }
   const inLibrary = (title, author) => Object.values(S.book).find((b) => norm(b.title) === norm(title) && (!author || !b.author || norm(b.author).includes(norm(author).split(' ').pop())));
 
+  // PDF: testo estratto sul dispositivo con PDF.js (caricato solo quando serve)
+  let pdfLib = null;
+  async function openPdf(file) {
+    if (!pdfLib) {
+      pdfLib = await import('/vendor/pdfjs/pdf.min.mjs');
+      pdfLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+    }
+    return pdfLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  }
+  async function pdfToText(doc, onPage) {
+    const n = Math.min(doc.numPages, 80), out = [];
+    for (let i = 1; i <= n; i++) {
+      onPage && onPage(i, n);
+      const page = await doc.getPage(i);
+      const tc = await page.getTextContent();
+      const rows = [];
+      for (const it of tc.items) {
+        if (!it.str || !it.str.trim()) continue;
+        const x = it.transform[4], y = it.transform[5], h = Math.abs(it.transform[3]) || it.height || 10;
+        let row = rows.find((r) => Math.abs(r.y - y) < h * 0.5);
+        if (!row) { row = { y, items: [] }; rows.push(row); }
+        row.items.push({ x, w: it.width, h, str: it.str });
+      }
+      rows.sort((a, b) => b.y - a.y);
+      for (const r of rows) {
+        r.items.sort((a, b) => a.x - b.x);
+        let line = '', end = null;
+        for (const it of r.items) {
+          if (end !== null) {
+            const gap = it.x - end;
+            if (gap > it.h * 1.5) line += ' - ';
+            else if (gap > it.h * 0.15 && !/\s$/.test(line) && !/^\s/.test(it.str)) line += ' ';
+          }
+          line += it.str;
+          end = it.x + it.w;
+        }
+        out.push(line.replace(/\s+/g, ' ').trim());
+      }
+      page.cleanup();
+    }
+    return out.join('\n');
+  }
+  async function pdfPagesToJpeg(doc, max = 4) {
+    const imgs = [];
+    for (let i = 1; i <= Math.min(max, doc.numPages); i++) {
+      const page = await doc.getPage(i);
+      const v1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(2.5, 1600 / Math.max(v1.width, v1.height)) });
+      const c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      imgs.push(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+    }
+    return imgs;
+  }
+
   function openImportList() { openSheet(renderImportInput); }
   function renderImportInput(page) {
     page.innerHTML = `${topBar('Libreria')}
-      <div><h1 class="h1" style="font-size:38px">Importa una lista</h1><p class="muted" style="margin-top:6px;font-size:14px">Incolla i libri, uno per riga. Puoi scrivere solo il titolo, «Titolo - Autore» oppure l’ISBN. Funziona anche con un file .txt o .csv, come l’esportazione di Goodreads o Anobii.</p></div>
+      <div><h1 class="h1" style="font-size:38px">Importa una lista</h1><p class="muted" style="margin-top:6px;font-size:14px">Incolla i libri, uno per riga. Puoi scrivere solo il titolo, «Titolo - Autore» oppure l’ISBN. Puoi anche caricare un PDF, un file .txt o un .csv, come l’esportazione di Goodreads o Anobii.</p></div>
       <textarea class="textarea" id="il-text" rows="10" aria-label="Lista dei libri" placeholder="Le otto montagne - Paolo Cognetti&#10;Lessico famigliare, Natalia Ginzburg&#10;1. Il barone rampante&#10;9788806226725"></textarea>
       <div class="row" style="flex-wrap:wrap"><button class="btn" type="button" id="il-file">${ICON.upload} Carica file</button>${S.features.ai ? `<button class="btn" type="button" id="il-photo">${ICON.camera} Foto della lista</button>` : ''}</div>
       <p class="small muted row" id="il-st" style="gap:8px;min-height:22px"></p>
@@ -1107,10 +1167,45 @@
     const ta = $('#il-text', page), go = $('#il-go', page), st = $('#il-st', page);
     const update = () => { const n = parseList(ta.value).length; go.disabled = !n; go.textContent = n ? `Analizza ${n} ${n === 1 ? 'libro' : 'libri'}` : 'Analizza la lista'; };
     ta.addEventListener('input', update);
+    const append = (text) => { ta.value = [ta.value.trim(), text.trim()].filter(Boolean).join('\n'); update(); };
     $('#il-file', page).onclick = async () => {
       const f = await pickFile('#file-list'); if (!f) return;
-      if (f.size > 2e6) return toast('File troppo grande');
-      ta.value = await f.text(); update();
+      const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+      if (!isPdf) {
+        if (f.size > 2e6) return toast('File troppo grande');
+        append(await f.text());
+        st.textContent = `Ho letto ${f.name}: controlla la lista e tocca Analizza.`;
+        return;
+      }
+      if (f.size > 30e6) return toast('PDF troppo grande (massimo 30 MB)');
+      const btn = $('#il-file', page); btn.disabled = true;
+      st.innerHTML = '<span class="spinner"></span> Apro il PDF…';
+      try {
+        const doc = await openPdf(f);
+        const text = await pdfToText(doc, (i, n) => { st.innerHTML = `<span class="spinner"></span> Leggo il PDF… pagina ${i} di ${n}`; });
+        const found = parseList(text).length;
+        if (found) {
+          append(text);
+          st.textContent = `Dal PDF ho ricavato ${found} righe${doc.numPages > 80 ? ' (prime 80 pagine)' : ''}: togli quelle che non sono libri, poi tocca Analizza.`;
+        } else if (S.features.ai) {
+          // PDF scansionato: Claude legge le pagine come immagini
+          st.innerHTML = '<span class="spinner"></span> Il PDF è una scansione: lo faccio leggere a Claude…';
+          const imgs = await pdfPagesToJpeg(doc, 4);
+          const lines = [];
+          for (const img of imgs) {
+            const r = await api('/api/ai', { method: 'POST', body: { task: 'readlist', image: img } });
+            for (const b of r.books || []) { const l = [b.title, b.author].filter(Boolean).join(' - '); if (l) lines.push(l); }
+          }
+          append(lines.join('\n'));
+          st.textContent = lines.length ? `Claude ha letto ${lines.length} libri${doc.numPages > 4 ? ' dalle prime 4 pagine' : ''}: controlla e correggi se serve.` : 'Non ho trovato libri nel PDF.';
+        } else {
+          st.textContent = 'Questo PDF è una scansione senza testo: copia i titoli a mano oppure attiva Claude per leggerlo.';
+        }
+        try { await (doc.destroy ? doc.destroy() : doc.cleanup()); } catch {}
+      } catch (e) {
+        st.textContent = `Non riesco a leggere questo PDF: ${e.message || 'file non valido'}`;
+      }
+      btn.disabled = false;
     };
     const ph = $('#il-photo', page);
     if (ph) ph.onclick = async () => {

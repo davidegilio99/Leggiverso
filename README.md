@@ -15,7 +15,7 @@ calendario, passaggi da spuntare, promemoria sul telefono e ricerca automatica d
 | `GET /api/data`, `PUT/DELETE /api/items/:tipo/:id` | Dati dell'utente su D1, un documento per libro, argomento e post |
 | `GET /api/books/search?q=` | Cerca su Open Library e Google Books (titolo, autore o ISBN) e unisce i risultati |
 
-Nella Libreria, **Importa** accetta una lista incollata, un file .txt/.csv (anche Goodreads o Anobii) o, con Claude attivo, la foto di una lista o di uno scaffale: cerca ogni libro e li aggiunge tutti dopo il tuo controllo.
+Nella Libreria, **Importa** accetta una lista incollata, un PDF (letto sul dispositivo con PDF.js, in `public/vendor/pdfjs`, licenza Apache 2.0), un file .txt/.csv (anche Goodreads o Anobii) o, con Claude attivo, la foto di una lista o di uno scaffale: cerca ogni libro e li aggiunge tutti dopo il tuo controllo.
 | `GET /cal/<token>.ics` | Calendario personale con i promemoria, da sottoscrivere sul telefono |
 | `POST /api/ai` | Caption, scatti, idee e riconoscimento della copertina con Claude (facoltativo) |
 
