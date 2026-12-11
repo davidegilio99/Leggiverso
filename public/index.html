@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Leggiverso</title>
+<meta name="description" content="Piano editoriale della pagina Instagram Leggiverso: libri, idee, calendario e promemoria.">
+<meta name="theme-color" content="#f2e8da">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Leggiverso">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+<script>
+  // tema e apertura decisi prima del disegno, per evitare lampi
+  try {
+    var t = localStorage.getItem('lv_theme') || 'auto';
+    if (t === 'auto') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+    var a = localStorage.getItem('lv_accent');
+    if (a) document.documentElement.style.setProperty('--accent', a);
+  } catch (e) {}
+</script>
+</head>
+<body>
+
+<div id="splash" class="splash" hidden>
+  <div class="splash-frame" aria-hidden="true"></div>
+  <img class="lv-logo" src="/logo.webp" alt="Leggiverso" width="236" height="236">
+  <p class="lv-word">LEGGIVERSO</p>
+  <p class="lv-sub">Dashboard</p>
+  <div class="lv-line" aria-hidden="true"><span></span><svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 1 14 10 23 12 14 14 12 23 10 14 1 12 10 10Z"/></svg><span></span></div>
+  <p class="lv-hint">Tocca per entrare</p>
+</div>
+
+<main id="auth" class="auth" hidden></main>
+
+<div id="app" hidden>
+  <div class="views">
+    <section id="v-dashboard" class="view" aria-label="Dashboard"></section>
+    <section id="v-piano" class="view" aria-label="Piano" hidden></section>
+    <section id="v-libri" class="view" aria-label="Libreria" hidden></section>
+    <section id="v-impostazioni" class="view" aria-label="Impostazioni" hidden></section>
+  </div>
+  <nav class="tabbar" aria-label="Navigazione principale">
+    <a href="#dashboard" data-tab="dashboard"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg><span>Dashboard</span></a>
+    <a href="#piano" data-tab="piano"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Piano</span></a>
+    <button class="fab" type="button" data-action="new-post" aria-label="Nuovo post"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <a href="#libri" data-tab="libri"><svg viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h13"/><path d="M9 7h6"/></svg><span>Libri</span></a>
+    <a href="#impostazioni" data-tab="impostazioni"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Impostazioni</span></a>
+  </nav>
+</div>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-page" role="dialog" aria-modal="true" aria-labelledby="sheet-title"></div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="sync" class="sync" aria-live="polite" hidden></div>
+
+<input type="file" id="file-photo" accept="image/*" capture="environment" hidden>
+<input type="file" id="file-cover" accept="image/*" hidden>
+<input type="file" id="file-backup" accept="application/json,.json" hidden>
+
+<script src="/app.js" defer></script>
+</body>
+</html>

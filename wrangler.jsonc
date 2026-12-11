@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "leggiverso",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/cal/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "leggiverso-db",
+      "database_id": "b57b7b50-bb6c-44a7-9c3e-530580cd4e09"
+    }
+  ],
+  "observability": { "enabled": true }
+}
