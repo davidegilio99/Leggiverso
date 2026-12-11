@@ -41,6 +41,8 @@
     wand: '<svg viewBox="0 0 24 24"><path d="M15 4V2M15 10V8M11 6h2M17 6h2M4 20L14 10"/><path d="M19 13v2M18 14h2"/></svg>',
     barcode: '<svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>',
     star: '<svg class="star" viewBox="0 0 24 24"><path d="M12 1 14 10 23 12 14 14 12 23 10 14 1 12 10 10Z"/></svg>',
+    list: '<svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>',
+    upload: '<svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>',
   };
 
   const FORMATS = [
@@ -534,7 +536,7 @@
   function renderLibri() {
     const books = S.lib.tab === 'books';
     $('#v-libri').innerHTML = `
-      <header class="view-head"><h1 class="h1">Libreria</h1><button class="btn" type="button" data-action="${books ? 'add-book' : 'add-topic'}" style="color:var(--terra-ink)">${ICON.plus} ${books ? 'Libro' : 'Argomento'}</button></header>
+      <header class="view-head"><h1 class="h1">Libreria</h1><div class="row" style="gap:6px">${books ? `<button class="btn small" type="button" data-action="import-list">${ICON.list} Importa</button>` : ''}<button class="btn small" type="button" data-action="${books ? 'add-book' : 'add-topic'}" style="color:var(--terra-ink)">${ICON.plus} ${books ? 'Libro' : 'Argomento'}</button></div></header>
       <div class="seg" role="tablist" aria-label="Contenuti">
         <button type="button" role="tab" data-action="lib-tab" data-tab="books" aria-pressed="${books}" aria-selected="${books}">Libri · ${Object.keys(S.book).length}</button>
         <button type="button" role="tab" data-action="lib-tab" data-tab="topics" aria-pressed="${!books}" aria-selected="${!books}">Argomenti · ${Object.keys(S.topic).length}</button>
@@ -559,7 +561,7 @@
         return `<div class="list-row" style="padding:8px 8px 8px 10px">${coverHtml(b)}
           <button class="main" type="button" data-action="open-book" data-id="${esc(b.id)}"><span class="t">${esc(b.title)}</span><span class="s">${esc(b.author || '')}</span><span class="small" style="font-weight:700;margin-top:2px;color:${c ? 'var(--terra)' : '#9c3b2a'}">${c || 'Ancora nessun post'}</span></button>
           <button class="btn soft small" type="button" data-action="new-post-from" data-kind="book" data-id="${esc(b.id)}">+ Post</button></div>`;
-      }).join('') : `<div class="empty">${q ? 'Nessun libro trovato.' : 'La libreria è vuota. Aggiungi il primo libro: copertina e dettagli arrivano da soli.'}<br><button class="btn dark small" type="button" data-action="add-book" style="margin-top:10px">${ICON.plus} Aggiungi un libro</button></div>`;
+      }).join('') : `<div class="empty">${q ? 'Nessun libro trovato.' : 'La libreria è vuota. Aggiungi il primo libro: copertina e dettagli arrivano da soli.'}<br><span class="row" style="justify-content:center;flex-wrap:wrap;margin-top:10px"><button class="btn dark small" type="button" data-action="add-book">${ICON.plus} Aggiungi un libro</button><button class="btn small" type="button" data-action="import-list">${ICON.list} Importa una lista</button></span></div>`;
     } else {
       const list = Object.values(S.topic).filter((t) => !q || (t.title || '').toLowerCase().includes(q)).sort((a, b) => (a.title || '').localeCompare(b.title || '', 'it'));
       el.innerHTML = list.length ? list.map((t) => `<div class="list-row">
@@ -1012,6 +1014,215 @@
     });
   }
 
+  // ---------- importa una lista di libri ----------
+  const STOP = new Set(['il', 'lo', 'la', 'i', 'gli', 'le', 'un', 'uno', 'una', 'di', 'del', 'della', 'dei', 'delle', 'e', 'ed', 'a', 'in', 'the', 'of', 'and', 'an']);
+  const norm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const words = (x) => new Set(norm(x).split(' ').filter((w) => w.length > 1 && !STOP.has(w)));
+  const onlyIsbn = (x) => String(x || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+  const looksName = (x) => /^[A-ZÀ-Ý][\p{L}'’.-]*(\s+(de|di|da|del|van|von|la|le)?\s*[A-ZÀ-Ý][\p{L}'’.-]*){0,3}$/u.test(x.trim());
+  const unquote = (x) => x.trim().replace(/^[«"“'‘]+|[»"”'’]+$/g, '').trim();
+
+  function parseCSV(text, sep) {
+    const rows = []; let row = [], f = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === sep) { row.push(f); f = ''; }
+      else if (ch === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+      else if (ch !== '\r') f += ch;
+    }
+    if (f || row.length) { row.push(f); rows.push(row); }
+    return rows;
+  }
+  function splitLine(line) {
+    const isbn = onlyIsbn(line);
+    if (/^[\d\s\-xX]{10,17}$/.test(line) && /^(97[89]\d{10}|\d{9}[\dX])$/.test(isbn)) return { title: '', author: '', isbn };
+    let m = line.match(/^(.+?)\s+[-–—|\/]\s+(.+)$/);
+    if (m) {
+      // «Titolo - Autore» oppure «Autore - Titolo»
+      const [a, b] = [unquote(m[1]), unquote(m[2])];
+      return looksName(a) && !looksName(b) ? { title: b, author: a } : { title: a, author: b };
+    }
+    m = line.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+    if (m && looksName(m[2])) return { title: unquote(m[1]), author: m[2].trim() };
+    // «Titolo di Nome Cognome» (almeno due parole, per non spezzare «La coscienza di Zeno») e «Titolo, Autore»
+    for (const [sep, minWords] of [[/\s+(?:di|by)\s+/gi, 2], [/,\s+/g, 1]]) {
+      const parts = [...line.matchAll(sep)];
+      const last = parts[parts.length - 1];
+      if (last) {
+        const t = line.slice(0, last.index), a = line.slice(last.index + last[0].length);
+        if (t.trim().length > 1 && looksName(a) && a.trim().split(/\s+/).length >= minWords) return { title: unquote(t), author: a.trim() };
+      }
+    }
+    return { title: unquote(line), author: '' };
+  }
+  function parseList(text) {
+    text = String(text || '').replace(/\r/g, '').trim();
+    if (!text) return [];
+    const first = text.split('\n')[0];
+    const sep = [',', ';', '\t'].map((c) => [c, first.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+    const head = first.split(sep).map((x) => norm(x));
+    let out;
+    if (head.includes('title') || head.includes('titolo')) {
+      // file CSV (anche esportazioni di Goodreads o Anobii)
+      const rows = parseCSV(text, sep);
+      const h = rows[0].map((x) => norm(x));
+      const ti = h.findIndex((x) => x === 'title' || x === 'titolo');
+      const ai = h.findIndex((x) => ['author', 'autore', 'autori', 'authors', 'author l f'].includes(x));
+      const ii = [h.indexOf('isbn13'), h.indexOf('isbn 13'), h.indexOf('ean'), h.indexOf('isbn')].find((x) => x >= 0) ?? -1;
+      out = rows.slice(1).map((r) => ({ title: unquote(r[ti] || ''), author: ai >= 0 ? (r[ai] || '').trim() : '', isbn: ii >= 0 ? onlyIsbn(r[ii]) : '' })).filter((x) => x.title || x.isbn);
+    } else {
+      out = text.split('\n')
+        .map((l) => l.replace(/^\s*(?:[-*•·–—>]+|\d{1,3}\s*[.)\]:]|\[[ xX]?\])\s*/, '').trim())
+        .filter((l) => l.length > 1 && !/^#/.test(l))
+        .map(splitLine);
+    }
+    const seen = new Set();
+    return out.filter((x) => { const k = x.isbn || norm(x.title); if (!k || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 200);
+  }
+  function matchScore(e, c) {
+    if (e.isbn && c.isbn === e.isbn) return 2;
+    if (!e.title) return 0;
+    const a = words(e.title), b = words(c.title);
+    if (!a.size) return 0;
+    let inter = 0; a.forEach((w) => { if (b.has(w)) inter++; });
+    let sc = norm(c.title) === norm(e.title) ? 1 : inter / Math.max(a.size, Math.min(b.size, a.size + 2));
+    if (sc < 0.9 && norm(c.title).startsWith(norm(e.title)) && norm(e.title).length > 5) sc = 0.9;
+    if (e.author) { const sur = norm(e.author).split(' ').pop(); sc += norm(c.author).includes(sur) ? 0.3 : -0.3; }
+    if (c.cover) sc += 0.05;
+    if (c.language === 'Italiano') sc += 0.03;
+    return sc;
+  }
+  const inLibrary = (title, author) => Object.values(S.book).find((b) => norm(b.title) === norm(title) && (!author || !b.author || norm(b.author).includes(norm(author).split(' ').pop())));
+
+  function openImportList() { openSheet(renderImportInput); }
+  function renderImportInput(page) {
+    page.innerHTML = `${topBar('Libreria')}
+      <div><h1 class="h1" style="font-size:38px">Importa una lista</h1><p class="muted" style="margin-top:6px;font-size:14px">Incolla i libri, uno per riga. Puoi scrivere solo il titolo, «Titolo - Autore» oppure l’ISBN. Funziona anche con un file .txt o .csv, come l’esportazione di Goodreads o Anobii.</p></div>
+      <textarea class="textarea" id="il-text" rows="10" aria-label="Lista dei libri" placeholder="Le otto montagne - Paolo Cognetti&#10;Lessico famigliare, Natalia Ginzburg&#10;1. Il barone rampante&#10;9788806226725"></textarea>
+      <div class="row" style="flex-wrap:wrap"><button class="btn" type="button" id="il-file">${ICON.upload} Carica file</button>${S.features.ai ? `<button class="btn" type="button" id="il-photo">${ICON.camera} Foto della lista</button>` : ''}</div>
+      <p class="small muted row" id="il-st" style="gap:8px;min-height:22px"></p>
+      <div class="sheet-foot"><button class="btn primary grow" type="button" id="il-go" disabled>Analizza la lista</button></div>`;
+    const ta = $('#il-text', page), go = $('#il-go', page), st = $('#il-st', page);
+    const update = () => { const n = parseList(ta.value).length; go.disabled = !n; go.textContent = n ? `Analizza ${n} ${n === 1 ? 'libro' : 'libri'}` : 'Analizza la lista'; };
+    ta.addEventListener('input', update);
+    $('#il-file', page).onclick = async () => {
+      const f = await pickFile('#file-list'); if (!f) return;
+      if (f.size > 2e6) return toast('File troppo grande');
+      ta.value = await f.text(); update();
+    };
+    const ph = $('#il-photo', page);
+    if (ph) ph.onclick = async () => {
+      const f = await pickFile('#file-photo'); if (!f) return;
+      st.innerHTML = '<span class="spinner"></span> Leggo la lista nella foto…'; ph.disabled = true;
+      try {
+        const img = (await photoToJpeg(f, 1600, 0.85)).split(',')[1];
+        const r = await api('/api/ai', { method: 'POST', body: { task: 'readlist', image: img } });
+        const lines = (r.books || []).map((b) => [b.title, b.author].filter(Boolean).join(' - ')).filter(Boolean);
+        ta.value = [ta.value.trim(), ...lines].filter(Boolean).join('\n');
+        st.textContent = lines.length ? `Ho letto ${lines.length} libri: controlla e correggi se serve.` : 'Non ho trovato libri nella foto.';
+        update();
+      } catch (e) { st.textContent = e.message; }
+      ph.disabled = false;
+    };
+    go.onclick = () => { const list = parseList(ta.value); if (list.length) replaceSheet((pg, en) => renderImportReview(pg, en, list)); };
+    setTimeout(() => ta.focus(), 80);
+  }
+
+  function renderImportReview(page, entry, list) {
+    let alive = true;
+    entry.leave = () => { alive = false; };
+    const items = list.map((e) => {
+      const dup = inLibrary(e.title, e.author);
+      return { e, cands: [], pick: -1, state: dup ? 'dup' : 'wait', on: !dup };
+    });
+    page.innerHTML = `${topBar('Lista')}
+      <div><h1 class="h1" style="font-size:38px">Controlla i libri</h1><p class="muted" style="margin-top:6px;font-size:14px" id="ir-sum">Cerco ogni libro nei cataloghi online…</p></div>
+      <div class="progress" style="background:var(--soft)"><i id="ir-bar" style="width:0%"></i></div>
+      <div class="stack" id="ir-list"></div>
+      <div class="sheet-foot"><button class="btn primary grow" type="button" id="ir-go" disabled>Attendi…</button></div>`;
+    const listEl = $('#ir-list', page);
+    const chosen = (it) => (it.pick >= 0 ? it.cands[it.pick] : null);
+    const rowHtml = (it, i) => {
+      const c = chosen(it);
+      const shown = c || { title: it.e.title || it.e.isbn, author: it.e.author };
+      const chip = { wait: '<span class="chip"><span class="spinner" style="width:12px;height:12px;border-width:2px"></span> Cerco</span>', ok: '<span class="chip prep">Trovato</span>', check: '<span class="chip pub">Da controllare</span>', none: '<span class="chip">Non trovato</span>', dup: '<span class="chip done">Già in libreria</span>' }[it.state];
+      const opts = it.cands.length ? `<select class="select" data-pick="${i}" aria-label="Edizione" style="min-height:38px;padding:6px 10px;font-size:13px">${it.cands.map((x, k) => `<option value="${k}" ${k === it.pick ? 'selected' : ''}>${esc(x.title)}${x.author ? ` · ${esc(x.author.split(',')[0])}` : ''}${x.year ? ` (${esc(x.year)})` : ''}${x.publisher ? ` · ${esc(x.publisher)}` : ''}</option>`).join('')}<option value="-1" ${it.pick < 0 ? 'selected' : ''}>Usa il testo così com’è</option></select>` : '';
+      return `<div class="result" style="gap:12px;border-color:${it.on ? 'var(--line)' : 'transparent'};opacity:${it.on ? 1 : 0.6}">
+        <button class="check-btn" type="button" data-on="${i}" role="checkbox" aria-checked="${it.on}" aria-label="Includi ${esc(shown.title)}" style="margin:0 -6px 0 -8px;align-self:center"><span class="check ${it.on ? 'on' : ''}">${ICON.check}</span></button>
+        ${c ? coverHtml(c, 'mid') : drawnCover(shown.title, 'mid')}
+        <div class="info"><b>${esc(shown.title)}</b><span>${esc(shown.author || 'Autore da completare')}</span>${c ? `<span>${esc([c.publisher, c.year].filter(Boolean).join(', '))}${c.pages ? ` · ${esc(c.pages)} pagine` : ''}</span>` : ''}
+          <span class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">${chip}</span>${opts}
+          ${c && norm(c.title) !== norm(it.e.title) && it.e.title ? `<span class="small">Nella lista: «${esc(it.e.title)}»</span>` : ''}</div></div>`;
+    };
+    const paintRow = (i) => { const el = listEl.children[i]; if (el) el.outerHTML = rowHtml(items[i], i); };
+    const paintFoot = () => {
+      const done = items.filter((x) => x.state !== 'wait').length;
+      $('#ir-bar', page).style.width = `${(done / items.length) * 100}%`;
+      const n = items.filter((x) => x.on).length;
+      const go = $('#ir-go', page);
+      if (done < items.length) { go.disabled = true; go.textContent = `Cerco… ${done} di ${items.length}`; return; }
+      const ok = items.filter((x) => x.state === 'ok').length, chk = items.filter((x) => x.state === 'check').length, none = items.filter((x) => x.state === 'none').length, dup = items.filter((x) => x.state === 'dup').length;
+      $('#ir-sum', page).textContent = [`${ok} trovati`, chk && `${chk} da controllare`, none && `${none} non trovati`, dup && `${dup} già in libreria`].filter(Boolean).join(' · ') + '. Togli la spunta a quelli che non vuoi.';
+      go.disabled = !n; go.textContent = n ? `Aggiungi ${n} ${n === 1 ? 'libro' : 'libri'}` : 'Nessun libro selezionato';
+    };
+    listEl.innerHTML = items.map(rowHtml).join('');
+    paintFoot();
+    listEl.addEventListener('click', (e) => { const b = e.target.closest('[data-on]'); if (!b) return; const it = items[Number(b.dataset.on)]; it.on = !it.on; paintRow(Number(b.dataset.on)); paintFoot(); });
+    listEl.addEventListener('change', (e) => { const s = e.target.closest('[data-pick]'); if (!s) return; const it = items[Number(s.dataset.pick)]; it.pick = Number(s.value); paintRow(Number(s.dataset.pick)); });
+
+    let next = 0;
+    const work = async () => {
+      while (alive && next < items.length) {
+        const i = next++, it = items[i];
+        if (it.state === 'dup') { paintFoot(); continue; }
+        const q = it.e.isbn || [it.e.title, it.e.author].filter(Boolean).join(' ');
+        try {
+          const r = await api(`/api/books/search?q=${encodeURIComponent(q)}`);
+          const ranked = (r.results || []).map((c) => ({ c, s: matchScore(it.e, c) })).sort((a, b) => b.s - a.s);
+          it.cands = ranked.slice(0, 5).map((x) => x.c);
+          const best = ranked[0] ? ranked[0].s : 0;
+          it.pick = best >= 0.45 ? 0 : -1;
+          it.state = best >= 0.85 ? 'ok' : best >= 0.45 ? 'check' : 'none';
+          const c = chosen(it);
+          if (c && !it.e.isbn && inLibrary(c.title, c.author)) { it.state = 'dup'; it.on = false; }
+        } catch (err) {
+          if (err.status === 401) { alive = false; return sessionExpired(); }
+          it.state = 'none';
+        }
+        if (!alive) return;
+        paintRow(i); paintFoot();
+      }
+    };
+    Promise.all([work(), work(), work()]);
+
+    $('#ir-go', page).onclick = () => {
+      const chosenItems = items.filter((x) => x.on && x.state !== 'wait');
+      let t = Date.now();
+      const saved = chosenItems.map((it) => {
+        const c = chosen(it);
+        const b = c
+          ? { id: uid(), title: c.title + (c.subtitle && c.title.length < 40 ? `. ${c.subtitle}` : ''), author: c.author, publisher: c.publisher, year: c.year, pages: c.pages, isbn: c.isbn, genre: c.genre, language: c.language, cover: safeCover(c.cover), description: c.description, source: c.source, status: 'Da leggere', notes: '', created: t++ }
+          : { id: uid(), title: it.e.title || it.e.isbn, author: it.e.author || '', isbn: it.e.isbn || '', status: 'Da leggere', notes: '', created: t++ };
+        return { b: saveBook(b), key: c && c.key };
+      });
+      // trame mancanti: le chiede a Open Library in sottofondo
+      const todo = saved.filter((x) => !x.b.description && x.key);
+      (async () => {
+        for (const x of todo) {
+          try {
+            const r = await api(`/api/books/work?key=${encodeURIComponent(x.key)}`);
+            const cur = S.book[x.b.id];
+            if (r.description && cur && !cur.description) saveBook({ ...cur, description: r.description });
+          } catch {}
+        }
+      })();
+      const ids = saved.map((x) => x.b.id);
+      closeAllSheets(() => { S.lib.tab = 'books'; location.hash = '#libri'; refresh(); toast(`${ids.length} ${ids.length === 1 ? 'libro aggiunto' : 'libri aggiunti'} alla libreria`, () => openGenerate({ books: ids, topics: [] }), 'Crea i post', 8000); });
+    };
+  }
+
   // ---------- genera post ----------
   function openGenerate(pre) {
     const books = Object.values(S.book).sort((a, b) => (a.title || '').localeCompare(b.title || '', 'it'));
@@ -1159,6 +1370,7 @@
     'open-book': (el) => { const b = S.book[el.dataset.id]; if (b) openSheet((pg, en) => renderBookCard(pg, en, { ...b }, false)); },
     'open-topic': (el) => openTopic(el.dataset.id),
     'add-book': () => openAddBook(),
+    'import-list': () => openImportList(),
     'add-topic': () => openTopic(null),
     'task-done': (el) => {
       const p = S.post[el.dataset.id]; if (!p) return;
