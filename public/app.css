@@ -191,6 +191,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .cta .btn.outline { background: transparent; border-color: rgba(251, 246, 238, .4); color: #fbf6ee; }
 .search { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 6px 0 14px; border-radius: 23px; border: 1px solid var(--line); background: var(--card); color: var(--muted); }
 .search input { flex: 1; border: 0; outline: 0; background: transparent; font-size: 16px; color: var(--ink); min-height: 44px; }
+.sort-pick { position: relative; flex: none; display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 10px 0 12px; border-radius: 23px; border: 1px solid var(--line); background: var(--card); color: var(--muted); max-width: 46%; }
+.sort-pick select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; font-size: 14px; font-weight: 600; color: var(--ink); min-height: 44px; max-width: 100%; text-overflow: ellipsis; padding-right: 2px; }
+.sort-pick svg { width: 18px; height: 18px; }
 .search.big { min-height: 52px; border: 2px solid var(--ink); }
 input[type=search]::-webkit-search-cancel-button, input[type=search]::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
 

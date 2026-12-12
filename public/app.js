@@ -43,6 +43,7 @@
     star: '<svg class="star" viewBox="0 0 24 24"><path d="M12 1 14 10 23 12 14 14 12 23 10 14 1 12 10 10Z"/></svg>',
     list: '<svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>',
     upload: '<svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>',
+    sort: '<svg viewBox="0 0 24 24"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>',
   };
 
   const FORMATS = [
@@ -532,6 +533,30 @@
     toast(`${n} ${n === 1 ? 'idea messa' : 'idee messe'} in calendario`, () => { before.forEach((p) => savePost(p)); toast('Annullato'); });
   }
 
+  // ---------- ordinamento della libreria ----------
+  const BOOK_SORTS = [['list', 'Come nella lista'], ['year', 'Per anno'], ['title', 'Per titolo'], ['author', 'Per autore'], ['status', 'Per stato'], ['recent', 'Più recenti']];
+  const TOPIC_SORTS = [['list', 'Come inseriti'], ['title', 'Per titolo'], ['recent', 'Più recenti']];
+  const byText = (k) => (a, b) => (a[k] || '').localeCompare(b[k] || '', 'it', { sensitivity: 'base' });
+  const byCreated = (a, b) => (a.created || 0) - (b.created || 0) || String(a.id).localeCompare(String(b.id));
+  const yearOf = (b) => { const m = String(b.year || '').match(/\d{3,4}/); return m ? Number(m[0]) : Infinity; };
+  const surname = (b) => norm(String(b.author || '').split(',')[0]).split(' ').pop() || '\uffff';
+  const STATUS_ORDER = { 'In lettura': 0, 'Da leggere': 1, 'Letto': 2 };
+  function sortItems(list, mode) {
+    const l = [...list];
+    switch (mode) {
+      case 'title': return l.sort((a, b) => byText('title')(a, b) || byCreated(a, b));
+      case 'author': return l.sort((a, b) => surname(a).localeCompare(surname(b), 'it') || byCreated(a, b));
+      case 'year': return l.sort((a, b) => yearOf(a) - yearOf(b) || byCreated(a, b));
+      case 'status': return l.sort((a, b) => (STATUS_ORDER[a.status] ?? 1) - (STATUS_ORDER[b.status] ?? 1) || byCreated(a, b));
+      case 'recent': return l.sort((a, b) => byCreated(b, a));
+      default: return l.sort(byCreated);
+    }
+  }
+  const bookSort = () => (BOOK_SORTS.some(([k]) => k === S.settings.libSort) ? S.settings.libSort : 'list');
+  const topicSort = () => (TOPIC_SORTS.some(([k]) => k === S.settings.topicSort) ? S.settings.topicSort : 'list');
+  const sortedBooks = () => sortItems(Object.values(S.book), bookSort());
+  const sortedTopics = () => sortItems(Object.values(S.topic), topicSort());
+
   // ---------- libreria ----------
   function renderLibri() {
     const books = S.lib.tab === 'books';
@@ -541,7 +566,10 @@
         <button type="button" role="tab" data-action="lib-tab" data-tab="books" aria-pressed="${books}" aria-selected="${books}">Libri · ${Object.keys(S.book).length}</button>
         <button type="button" role="tab" data-action="lib-tab" data-tab="topics" aria-pressed="${!books}" aria-selected="${!books}">Argomenti · ${Object.keys(S.topic).length}</button>
       </div>
-      <label class="search">${ICON.search}<input id="lib-q" type="search" value="${esc(S.lib.q)}" placeholder="${books ? 'Cerca titolo o autore' : 'Cerca un argomento'}" aria-label="Cerca"></label>
+      <div class="row" style="gap:8px">
+        <label class="search" style="flex:1">${ICON.search}<input id="lib-q" type="search" value="${esc(S.lib.q)}" placeholder="${books ? 'Cerca titolo o autore' : 'Cerca un argomento'}" aria-label="Cerca"></label>
+        <label class="sort-pick">${ICON.sort}<select id="lib-sort" aria-label="Ordina">${(books ? BOOK_SORTS : TOPIC_SORTS).map(([k, n]) => `<option value="${k}" ${k === (books ? bookSort() : topicSort()) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      </div>
       <div class="stack" id="lib-list"></div>
       <section class="cta">
         <h2>Trasforma la libreria in post</h2>
@@ -549,21 +577,24 @@
         <div class="row" style="flex-wrap:wrap"><button class="btn light" type="button" data-action="generate">Genera post</button>${S.features.ai ? '<button class="btn outline" type="button" data-action="ai-ideas">Idee con Claude</button>' : ''}</div>
       </section>`;
     $('#lib-q').oninput = (e) => { S.lib.q = e.target.value; renderLibList(); };
+    $('#lib-sort').onchange = (e) => saveSettings({ [books ? 'libSort' : 'topicSort']: e.target.value });
     renderLibList();
   }
   function renderLibList() {
     const q = S.lib.q.trim().toLowerCase();
     const el = $('#lib-list');
     if (S.lib.tab === 'books') {
-      const list = Object.values(S.book).filter((b) => !q || `${b.title} ${b.author}`.toLowerCase().includes(q)).sort((a, b) => (a.title || '').localeCompare(b.title || '', 'it'));
+      const mode = bookSort();
+      const list = sortedBooks().filter((b) => !q || `${b.title} ${b.author}`.toLowerCase().includes(q));
       el.innerHTML = list.length ? list.map((b) => {
         const c = countLabel(postsOf('book', b.id));
+        const sub = [b.author, mode === 'year' && b.year, mode === 'status' && (b.status || 'Da leggere')].filter(Boolean).join(' · ');
         return `<div class="list-row" style="padding:8px 8px 8px 10px">${coverHtml(b)}
-          <button class="main" type="button" data-action="open-book" data-id="${esc(b.id)}"><span class="t">${esc(b.title)}</span><span class="s">${esc(b.author || '')}</span><span class="small" style="font-weight:700;margin-top:2px;color:${c ? 'var(--terra)' : '#9c3b2a'}">${c || 'Ancora nessun post'}</span></button>
+          <button class="main" type="button" data-action="open-book" data-id="${esc(b.id)}"><span class="t">${esc(b.title)}</span><span class="s">${esc(sub)}</span><span class="small" style="font-weight:700;margin-top:2px;color:${c ? 'var(--terra)' : '#9c3b2a'}">${c || 'Ancora nessun post'}</span></button>
           <button class="btn soft small" type="button" data-action="new-post-from" data-kind="book" data-id="${esc(b.id)}">+ Post</button></div>`;
       }).join('') : `<div class="empty">${q ? 'Nessun libro trovato.' : 'La libreria è vuota. Aggiungi il primo libro: copertina e dettagli arrivano da soli.'}<br><span class="row" style="justify-content:center;flex-wrap:wrap;margin-top:10px"><button class="btn dark small" type="button" data-action="add-book">${ICON.plus} Aggiungi un libro</button><button class="btn small" type="button" data-action="import-list">${ICON.list} Importa una lista</button></span></div>`;
     } else {
-      const list = Object.values(S.topic).filter((t) => !q || (t.title || '').toLowerCase().includes(q)).sort((a, b) => (a.title || '').localeCompare(b.title || '', 'it'));
+      const list = sortedTopics().filter((t) => !q || (t.title || '').toLowerCase().includes(q));
       el.innerHTML = list.length ? list.map((t) => `<div class="list-row">
           <button class="main" type="button" data-action="open-topic" data-id="${esc(t.id)}"><span class="t">${esc(t.title)}</span><span class="s">${esc(countLabel(postsOf('topic', t.id)) || 'Ancora nessun post')}</span></button>
           <button class="btn soft small" type="button" data-action="new-post-from" data-kind="topic" data-id="${esc(t.id)}">+ Post</button></div>`).join('')
@@ -730,8 +761,8 @@
     openSheet((page, entry) => renderPostEditor(page, entry, p, isNew));
   }
   function sourceSelect(p) {
-    const books = Object.values(S.book).sort((a, b) => (a.title || '').localeCompare(b.title || '', 'it'));
-    const topics = Object.values(S.topic).sort((a, b) => (a.title || '').localeCompare(b.title || '', 'it'));
+    const books = sortedBooks();
+    const topics = sortedTopics();
     const v = p.sourceType ? `${p.sourceType}:${p.sourceId}` : '';
     return `<select class="select" id="e-source" aria-label="Fonte del post"><option value="">Nessun libro o argomento</option>
       ${books.length ? `<optgroup label="Libri">${books.map((b) => `<option value="book:${esc(b.id)}" ${v === `book:${b.id}` ? 'selected' : ''}>${esc(b.title)}</option>`).join('')}</optgroup>` : ''}
@@ -1320,8 +1351,8 @@
 
   // ---------- genera post ----------
   function openGenerate(pre) {
-    const books = Object.values(S.book).sort((a, b) => (a.title || '').localeCompare(b.title || '', 'it'));
-    const topics = Object.values(S.topic).sort((a, b) => (a.title || '').localeCompare(b.title || '', 'it'));
+    const books = sortedBooks();
+    const topics = sortedTopics();
     if (!books.length && !topics.length) { toast('Aggiungi prima un libro o un argomento'); return; }
     const selB = new Set(pre ? pre.books : books.filter((b) => !postsOf('book', b.id).length).map((b) => b.id));
     const selT = new Set(pre ? pre.topics : topics.filter((t) => !postsOf('topic', t.id).length).map((t) => t.id));
@@ -1331,8 +1362,8 @@
     const exists = (kind, id, f) => posts().some((p) => p.sourceType === kind && p.sourceId === id && p.format === f);
     const plan = () => {
       const out = [];
-      for (const id of selB) for (const f of fB) if (!exists('book', id, f)) out.push(['book', id, f]);
-      for (const id of selT) for (const f of fT) if (!exists('topic', id, f)) out.push(['topic', id, f]);
+      for (const b of books) if (selB.has(b.id)) for (const f of fB) if (!exists('book', b.id, f)) out.push(['book', b.id, f]);
+      for (const t of topics) if (selT.has(t.id)) for (const f of fT) if (!exists('topic', t.id, f)) out.push(['topic', t.id, f]);
       return out;
     };
     openSheet((page) => {
