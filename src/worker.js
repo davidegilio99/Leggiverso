@@ -2,6 +2,8 @@
 // API: account, dati su D1, ricerca libri (Open Library + Google Books),
 // calendario dei promemoria (.ics) e funzioni opzionali con Claude.
 
+import { litForRange } from '../public/litdates.js';
+
 const enc = new TextEncoder();
 const SESSION_DAYS = 60;
 const KINDS = new Set(['book', 'topic', 'post', 'settings']);
@@ -381,7 +383,7 @@ const addDaysStr = (s, n) => {
 
 function buildCalendar(data) {
   const S = Object.assign({ alerts: { prep: true, pub: true, pubBefore: 30, week: true }, steps: [], prepTime: '10:00', time: '18:30' }, data.settings || {});
-  const alerts = Object.assign({ prep: true, pub: true, pubBefore: 30, week: true }, S.alerts || {});
+  const alerts = Object.assign({ prep: true, pub: true, pubBefore: 30, week: true, lit: true, litBefore: 3, custom: true }, S.alerts || {});
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   const today = romeToday();
   const from = addDaysStr(today, -60);
@@ -409,6 +411,31 @@ function buildCalendar(data) {
     const before = Math.max(0, Number(alerts.pubBefore) || 0);
     const al = !p.done && alerts.pub && p.alertPub !== false ? [before ? alarm(`-PT${before}M`, `Tra ${before} minuti: ${title}`) : null, alarm('PT0M', `Pubblica ora: ${title}`)].filter(Boolean) : [];
     event(`${p.id}-pub`, icsTime(p.pubDate, p.pubTime || S.time), icsTime(p.pubDate, p.pubTime || S.time, 15), `${p.done ? 'Pubblicato' : 'Pubblica'}: ${title}`, desc, al);
+  }
+  // date letterarie: eventi di tutto il giorno per i prossimi 12 mesi
+  const lit = Object.assign({ on: true, days: true, custom: [] }, S.lit || {});
+  if (lit.on) {
+    const dayStr = (s) => s.replace(/-/g, '');
+    const items = litForRange(today, addDaysStr(today, 365), lit);
+    // avviso alle 9:00 del giorno scelto (0 = il giorno stesso)
+    const nBefore = Math.min(30, Math.max(0, Number(alerts.litBefore) || 0));
+    const litTrigger = nBefore === 0 ? 'PT9H' : `-P${nBefore - 1}DT15H`;
+    const litLabel = nBefore === 0 ? 'Oggi' : nBefore === 1 ? 'Domani' : `Tra ${nBefore} giorni`;
+    const done = new Set();
+    for (const it of items) {
+      if (it.kind === 'event') {
+        if (done.has(it.title + it.start)) continue;
+        done.add(it.title + it.start);
+      }
+      const start = it.kind === 'event' ? (it.start < today ? today : it.start) : it.date;
+      const end = addDaysStr(it.kind === 'event' ? it.end : it.date, 1);
+      const slug = it.title.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').slice(0, 40);
+      L.push('BEGIN:VEVENT', `UID:lit-${start}-${slug}@leggiverso`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${dayStr(start)}`, `DTEND;VALUE=DATE:${dayStr(end)}`, `SUMMARY:${icsEsc(it.title)}`, 'TRANSP:TRANSPARENT', 'CATEGORIES:Date letterarie');
+      if (it.idea) L.push(`DESCRIPTION:${icsEsc(`Idea per un post: ${it.idea}`)}`);
+      const wants = it.kind === 'custom' ? alerts.custom !== false : alerts.lit !== false;
+      if (wants && (start > today || nBefore === 0)) L.push(...alarm(litTrigger, `${litLabel}: ${it.title}`));
+      L.push('END:VEVENT');
+    }
   }
   if (alerts.week) {
     // riepilogo del lunedì per le prossime 6 settimane

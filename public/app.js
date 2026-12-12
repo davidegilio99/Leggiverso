@@ -63,7 +63,7 @@
   const DEFAULTS = {
     days: [2, 4, 6], time: '18:30', goal: 3, prepDays: 1, prepTime: '10:00',
     steps: ['Scatta le foto', 'Grafica e ritocco', 'Scrivi la caption', 'Hashtag'],
-    alerts: { prep: true, pub: true, pubBefore: 30, week: true },
+    alerts: { prep: true, pub: true, pubBefore: 30, week: true, lit: true, litBefore: 3, custom: true },
     rub: {}, formats: Object.fromEntries(FORMATS.map((f) => [f.k, true])),
     hashtags: '#bookstagramitalia #libri #consiglidilettura #leggere',
     accent: '#343826', theme: 'auto', splash: true,
@@ -73,7 +73,7 @@
 
   // ---------- stato ----------
   const S = {
-    config: {}, user: null, features: { ai: false }, calendar: '',
+    config: {}, user: null, features: { ai: false }, calendar: '', lit: null,
     book: {}, topic: {}, post: {}, settings: {},
     tab: 'dashboard', cal: { month: null, sel: today(), mode: 'month' }, lib: { tab: 'books', q: '' },
   };
@@ -87,6 +87,20 @@
     return s;
   };
   const posts = () => Object.values(S.post);
+  // date letterarie
+  const litSet = () => ({ on: true, days: true, custom: [], ...(S.settings.lit || {}) });
+  function litRange(from, to) {
+    const L = litSet();
+    if (!S.lit || !L.on) return [];
+    try { return S.lit.litForRange(from, to, L); } catch { return []; }
+  }
+  const litByDay = (from, to) => { const m = {}; for (const it of litRange(from, to)) (m[it.date] ||= []).push(it); return m; };
+  const shortRange = (a, b) => { const A = parseD(a), B = parseD(b); return A.getMonth() === B.getMonth() ? `${A.getDate()}–${B.getDate()} ${MESI[B.getMonth()]}` : `${A.getDate()} ${MESI[A.getMonth()]} – ${B.getDate()} ${MESI[B.getMonth()]}`; };
+  function litRow(it) {
+    const k = it.kind === 'event' ? `Fiera · ${shortRange(it.start, it.end)}` : it.kind === 'custom' ? 'La tua data' : 'Giornata';
+    return `<div class="lit"><span class="lit-k">${ICON.star} ${esc(k)}</span><b>${esc(it.title)}</b>${it.idea ? `<p class="small muted">${esc(it.idea)}</p>` : ''}
+      <button class="btn small soft" type="button" data-action="lit-post" data-date="${esc(it.date)}" data-title="${esc(it.title)}" data-fmt="${esc(it.fmt || 'Altro')}" data-idea="${esc(it.idea || '')}" style="align-self:flex-start">${ICON.plus} Crea un post</button></div>`;
+  }
   const enabledFormats = () => FORMATS.filter((f) => set().formats[f.k] !== false);
   const ready = (p) => set().steps.every((s) => (p.checks || {})[s]);
   const progress = (p) => { const st = set().steps; return { n: st.filter((s) => (p.checks || {})[s]).length, total: st.length }; };
@@ -278,7 +292,8 @@
   async function enterApp() {
     const me = await api('/api/me');
     S.user = me.user; S.features = me.features || {}; S.calendar = me.calendar || '';
-    await loadData();
+    const litP = import('/litdates.js').then((m) => { S.lit = m; }).catch(() => { S.lit = null; });
+    await Promise.all([loadData(), litP]);
     $('#auth').hidden = true; $('#app').hidden = false;
     route();
   }
@@ -391,6 +406,7 @@
         <div class="between"><h2 class="section-title" id="todo-h">Da fare</h2><span class="small muted">più urgenti prima</span></div>
         ${td.length ? td.map(taskRow).join('') : '<p class="empty">Niente di urgente nei prossimi giorni.</p>'}
       </section>
+      ${upcomingLitHtml()}
       <section class="panel stack" aria-labelledby="trend-h">
         <div class="between"><h2 class="section-title" id="trend-h">Andamento di ${MESI[m - 1]}</h2><b style="color:var(--terra-ink)">${doneM} / ${inMonth.length}</b></div>
         <div class="progress" role="img" aria-label="${doneM} pubblicati su ${inMonth.length} pianificati"><i style="width:${pct}%"></i></div>
@@ -408,6 +424,22 @@
       const p = savePost(newPost({ title: v, format: 'Altro' }));
       toast('Idea salvata nel Piano', () => openPost(p.id), 'Apri');
     };
+  }
+  function upcomingLitHtml() {
+    const t = today(), list = [], seen = new Set();
+    for (const it of litRange(t, addDays(t, 21))) {
+      const key = `${it.kind}|${it.title}`;
+      if (seen.has(key)) continue;
+      seen.add(key); list.push(it);
+    }
+    if (!list.length) return '';
+    const when = (it) => { const n = Math.round((parseD(it.date) - parseD(t)) / 864e5); return it.kind === 'event' && it.date === t && !it.first ? 'in corso' : n === 0 ? 'oggi' : n === 1 ? 'domani' : `tra ${n} giorni`; };
+    return `<section class="stack" aria-labelledby="lit-h">
+      <div class="between"><h2 class="section-title" id="lit-h">Date letterarie in arrivo</h2><a class="small" href="#piano" style="font-weight:700">Piano</a></div>
+      ${list.slice(0, 3).map((it) => `<div class="list-row"><span class="lit-day"><b>${parseD(it.date).getDate()}</b><small>${MESI[parseD(it.date).getMonth()].slice(0, 3)}</small></span>
+        <span class="main"><span class="t">${esc(it.title)}</span><span class="s">${esc(when(it))}${it.kind === 'event' ? ` · ${esc(shortRange(it.start, it.end))}` : it.kind === 'custom' ? ' · la tua data' : ''}</span></span>
+        <button class="btn soft small" type="button" data-action="lit-post" data-date="${esc(it.date)}" data-title="${esc(it.title)}" data-fmt="${esc(it.fmt || 'Altro')}" data-idea="${esc(it.idea || '')}">+ Post</button></div>`).join('')}
+    </section>`;
   }
   function taskRow(t) {
     const tag = t.late ? '<span class="chip late">In ritardo</span>' : t.type === 'prep' ? '<span class="chip prep">Prepara</span>' : '<span class="chip pub">Pubblica</span>';
@@ -446,6 +478,7 @@
     if (!c.month) c.month = today().slice(0, 7);
     const [y, m] = c.month.split('-').map(Number);
     const maps = byDay();
+    const litOn = !!S.lit && litSet().on;
     let body;
     if (c.mode === 'month') {
       const first = `${c.month}-01`;
@@ -453,23 +486,25 @@
       const daysIn = new Date(y, m, 0).getDate();
       const start = addDays(first, -offset);
       const cells = Math.ceil((offset + daysIn) / 7) * 7;
+      const lit = litByDay(start, addDays(start, cells - 1));
       let html = '';
       for (let i = 0; i < cells; i++) {
         const d = addDays(start, i);
-        const pubs = maps.pub[d] || [], preps = maps.prep[d] || [];
+        const pubs = maps.pub[d] || [], preps = maps.prep[d] || [], lits = lit[d] || [];
         const cls = ['day', d.slice(0, 7) !== c.month && 'out', d === today() && 'today', d === c.sel && 'sel'].filter(Boolean).join(' ');
-        const label = `${fmtLong(d)}${pubs.length ? `, ${pubs.length} da pubblicare` : ''}${preps.length ? `, ${preps.length} da preparare` : ''}`;
-        html += `<button class="${cls}" type="button" data-action="cal-pick" data-date="${d}" aria-label="${esc(label)}" aria-pressed="${d === c.sel}" data-drop="${d}">${Number(d.slice(8))}<span class="dots">${pubs.slice(0, 3).map((p) => `<i class="${p.done ? 'dot-done' : 'dot-pub'}"></i>`).join('')}${preps.length ? '<i class="dot-prep"></i>' : ''}</span></button>`;
+        const label = `${fmtLong(d)}${pubs.length ? `, ${pubs.length} da pubblicare` : ''}${preps.length ? `, ${preps.length} da preparare` : ''}${lits.length ? `, ${lits.map((x) => x.title).join(', ')}` : ''}`;
+        html += `<button class="${cls}" type="button" data-action="cal-pick" data-date="${d}" aria-label="${esc(label)}" aria-pressed="${d === c.sel}" data-drop="${d}">${Number(d.slice(8))}<span class="dots">${pubs.slice(0, 3).map((p) => `<i class="${p.done ? 'dot-done' : 'dot-pub'}"></i>`).join('')}${preps.length ? '<i class="dot-prep"></i>' : ''}${lits.length ? '<i class="dot-lit"></i>' : ''}</span></button>`;
       }
       body = `<div><div class="cal-head" aria-hidden="true">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map((x) => `<span>${x}</span>`).join('')}</div><div class="cal" style="margin-top:6px">${html}</div></div>`;
     } else {
       const mon = mondayOf(c.sel);
+      const lit = litByDay(mon, addDays(mon, 6));
       body = `<div class="stack">${Array.from({ length: 7 }, (_, i) => {
         const d = addDays(mon, i), ev = dayEvents(d, maps);
-        return `<div class="week-day ${d === today() ? 'today' : ''}"><h3>${esc(fmtLong(d))}</h3>${ev.length ? ev.map(evRow).join('') : `<button class="btn ghost small" type="button" data-action="new-post-on" data-date="${d}" style="align-self:flex-start">${ICON.plus} Aggiungi</button>`}</div>`;
+        return `<div class="week-day ${d === today() ? 'today' : ''}"><h3>${esc(fmtLong(d))}</h3>${(lit[d] || []).map(litRow).join('')}${ev.length ? ev.map(evRow).join('') : (lit[d] || []).length ? '' : `<button class="btn ghost small" type="button" data-action="new-post-on" data-date="${d}" style="align-self:flex-start">${ICON.plus} Aggiungi</button>`}</div>`;
       }).join('')}</div>`;
     }
-    const sel = c.sel, ev = dayEvents(sel, maps);
+    const sel = c.sel, ev = dayEvents(sel, maps), selLit = c.mode === 'month' ? litRange(sel, sel) : [];
     const ideas = posts().filter((p) => !p.done && !p.pubDate).sort((a, b) => (b.created || 0) - (a.created || 0));
     const title = c.mode === 'month' ? `${cap(MESI[m - 1])} ${y}` : `Settimana del ${Number(mondayOf(sel).slice(8))} ${MESI[parseD(mondayOf(sel)).getMonth()]}`;
     $('#v-piano').innerHTML = `
@@ -478,10 +513,11 @@
         <div class="row" style="gap:4px"><button class="icon-btn" type="button" data-action="cal-prev" aria-label="Precedente">${ICON.back}</button><h2 style="font-size:17px;font-weight:700;margin:0 4px">${esc(title)}</h2><button class="icon-btn" type="button" data-action="cal-next" aria-label="Successivo">${ICON.next}</button></div>
         <div class="seg" role="group" aria-label="Vista" style="flex:none"><button type="button" data-action="cal-mode" data-mode="month" aria-pressed="${c.mode === 'month'}">Mese</button><button type="button" data-action="cal-mode" data-mode="week" aria-pressed="${c.mode === 'week'}">Sett.</button></div>
       </div>
-      <div class="legend"><span><i class="dot-pub"></i>Pubblica</span><span><i class="dot-prep"></i>Prepara</span><span><i class="dot-done"></i>Pubblicato</span><button class="btn ghost small" type="button" data-action="cal-today" style="margin-left:auto;min-height:28px">Oggi</button></div>
+      <div class="legend"><span><i class="dot-pub"></i>Pubblica</span><span><i class="dot-prep"></i>Prepara</span><span><i class="dot-done"></i>Pubblicato</span>${S.lit ? `<button class="lit-toggle" type="button" data-action="toggle-lit" aria-pressed="${litOn}"><i class="dot-lit"></i>Date letterarie</button>` : ''}<button class="btn ghost small" type="button" data-action="cal-today" style="margin-left:auto;min-height:28px">Oggi</button></div>
       ${body}
       ${c.mode === 'month' ? `<section class="panel stack" aria-live="polite">
-        <div class="between"><h2 class="section-title" style="font-size:16px">${esc(fmtLong(sel))}</h2><span class="small muted">${ev.length === 1 ? '1 attività' : `${ev.length} attività`}</span></div>
+        <div class="between"><h2 class="section-title" style="font-size:16px">${esc(fmtLong(sel))}</h2><span class="small muted">${!ev.length ? 'nessun post' : ev.length === 1 ? '1 attività' : `${ev.length} attività`}</span></div>
+        ${selLit.map(litRow).join('')}
         ${ev.map(evRow).join('')}
         <button class="btn small" type="button" data-action="new-post-on" data-date="${sel}" style="align-self:flex-start">${ICON.plus} Nuovo post in questo giorno</button>
       </section>` : ''}
@@ -606,6 +642,21 @@
   function switchRow(action, on, title, sub, extra = '') {
     return `<button class="switch-row" type="button" role="switch" aria-checked="${!!on}" data-action="${action}" ${extra}><span class="txt"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="switch"></span></button>`;
   }
+  function litSettingsHtml() {
+    const L = litSet();
+    const custom = [...(L.custom || [])].sort((a, b) => (a.yearly ? a.date.slice(5) : a.date).localeCompare(b.yearly ? b.date.slice(5) : b.date));
+    return `<section class="card stack" style="gap:2px">
+      <h2 class="section-title" style="font-size:17px;margin-bottom:6px">Date letterarie</h2>
+      ${switchRow('toggle-lit', L.on, 'Calendario date letterarie', 'Giornate del libro, fiere e le tue date nel Piano')}
+      ${L.on ? `${switchRow('lit-opt', L.days, 'Giornate e fiere', 'Giornata mondiale del libro, della poesia, Salone di Torino…', 'data-key="days"')}
+      <span class="small muted" style="font-weight:600;margin-top:10px">Le tue date</span>
+      ${custom.length ? custom.map((c) => `<div class="set-row"><span><b style="font-weight:600">${esc(c.title)}</b><br><span class="small muted">${c.yearly ? `ogni anno, ${parseD(c.date).getDate()} ${MESI[parseD(c.date).getMonth()]}` : esc(fmtLong(c.date))}</span></span><button class="icon-btn" type="button" data-action="lit-remove" data-id="${esc(c.id)}" aria-label="Togli ${esc(c.title)}" style="width:38px;height:38px">${ICON.x}</button></div>`).join('') : '<p class="small muted">Aggiungi uscite attese, presentazioni, festival o anniversari che ti interessano.</p>'}
+      <form class="stack" id="lit-form" autocomplete="off" style="gap:8px;margin-top:8px">
+        <input class="input" name="title" placeholder="Es. Festivaletteratura, uscita del nuovo libro di…" maxlength="80" aria-label="Nome della data" required>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><input class="input" type="date" name="date" aria-label="Giorno" required style="flex:1;min-width:150px"><label class="row small" style="gap:6px;font-weight:600"><input type="checkbox" name="yearly" style="width:20px;height:20px"> Ogni anno</label><button class="btn" type="submit">Aggiungi</button></div>
+      </form>` : ''}
+    </section>`;
+  }
   function renderSettings() {
     const s = set(), u = S.user;
     const initials = (u.name || u.email).split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
@@ -636,14 +687,22 @@
       </section>
 
       <section class="card stack" style="gap:2px">
-        <h2 class="section-title" style="font-size:17px;margin-bottom:6px">Notifiche</h2>
-        ${switchRow('toggle-alert', s.alerts.prep, 'Quando preparare', 'Il giorno e l’ora della preparazione', 'data-key="prep"')}
-        ${switchRow('toggle-alert', s.alerts.pub, 'Quando pubblicare', 'All’ora esatta e in anticipo', 'data-key="pub"')}
-        <label class="set-row" style="border-top:0"><span class="small muted">Avviso in anticipo</span><select class="select" data-set-alert="pubBefore">${[0, 15, 30, 60, 120].map((v) => `<option value="${v}" ${Number(s.alerts.pubBefore) === v ? 'selected' : ''}>${v ? (v < 60 ? `${v} minuti prima` : `${v / 60} ${v === 60 ? 'ora' : 'ore'} prima`) : 'nessuno'}</option>`).join('')}</select></label>
+        <h2 class="section-title" style="font-size:17px;margin-bottom:2px">Notifiche</h2>
+        <p class="small muted" style="margin-bottom:6px">Scegli quali avvisi ricevere sul telefono. Arrivano dal calendario del telefono, anche con l’app chiusa.</p>
+        <span class="small muted" style="font-weight:700;margin-top:6px">Post</span>
+        ${switchRow('toggle-alert', s.alerts.prep, 'Quando preparare', `Il giorno della preparazione alle ${s.prepTime}: foto e caption`, 'data-key="prep"')}
+        ${switchRow('toggle-alert', s.alerts.pub, 'Quando pubblicare', 'All’ora esatta della pubblicazione', 'data-key="pub"')}
+        ${s.alerts.pub ? `<label class="set-row" style="border-top:0;min-height:40px"><span class="small muted">Avviso in anticipo</span><select class="select" data-set-alert="pubBefore">${[0, 15, 30, 60, 120].map((v) => `<option value="${v}" ${Number(s.alerts.pubBefore) === v ? 'selected' : ''}>${v ? (v < 60 ? `${v} minuti prima` : `${v / 60} ${v === 60 ? 'ora' : 'ore'} prima`) : 'nessuno'}</option>`).join('')}</select></label>` : ''}
         ${switchRow('toggle-alert', s.alerts.week, 'Riepilogo del lunedì', 'Alle 9:00, il piano della settimana', 'data-key="week"')}
+        ${S.lit ? `<span class="small muted" style="font-weight:700;margin-top:10px">Date letterarie</span>
+        ${switchRow('toggle-alert', s.alerts.lit, 'Giornate e fiere', litSet().on ? 'Giornata mondiale del libro, della poesia, Salone di Torino…' : 'Attiva il calendario date letterarie qui sotto', 'data-key="lit"')}
+        ${switchRow('toggle-alert', s.alerts.custom, 'Le tue date', 'Uscite, presentazioni e festival che hai aggiunto tu', 'data-key="custom"')}
+        ${s.alerts.lit || s.alerts.custom ? `<label class="set-row" style="border-top:0;min-height:40px"><span class="small muted">Quando avvisarti</span><select class="select" data-set-alert="litBefore">${[[0, 'il giorno stesso'], [1, '1 giorno prima'], [3, '3 giorni prima'], [7, 'una settimana prima']].map(([v, n]) => `<option value="${v}" ${Number(s.alerts.litBefore) === v ? 'selected' : ''}>${n}, alle 9:00</option>`).join('')}</select></label>` : ''}` : ''}
         <button class="btn primary block" type="button" data-action="calendar" style="margin-top:10px">${ICON.cal} Collega al calendario del telefono</button>
-        <p class="small muted" style="margin-top:8px">I promemoria arrivano dal calendario di iPhone o Android e suonano anche con l’app chiusa.</p>
+        <p class="small muted" style="margin-top:8px">Basta collegarlo una volta: quando cambi queste scelte, il calendario del telefono si aggiorna da solo.</p>
       </section>
+
+      ${S.lit ? litSettingsHtml() : ''}
 
       <section class="card stack">
         <h2 class="section-title" style="font-size:17px">Rubriche fisse</h2>
@@ -672,6 +731,15 @@
         <p class="small muted">Tutto è salvato nel database del tuo account: accedi da qualsiasi telefono o computer e ritrovi i tuoi dati.</p>
       </section>
       <p class="small muted" style="text-align:center">Leggiverso 1.0</p>`;
+    const lf = $('#lit-form');
+    if (lf) lf.onsubmit = (e) => {
+      e.preventDefault();
+      const f = e.target, title = f.title.value.trim(), date = f.date.value;
+      if (!title || !date) return toast('Scrivi il nome e scegli il giorno');
+      const L = litSet();
+      saveSettings({ lit: { ...L, custom: [...(L.custom || []), { id: uid(), title, date, yearly: f.yearly.checked }] } });
+      toast('Data aggiunta al calendario');
+    };
     $('#step-form').onsubmit = (e) => {
       e.preventDefault();
       const v = e.target.step.value.trim();
@@ -1505,6 +1573,10 @@
       else { savePost({ ...p, done: true, doneAt: Date.now() }); toast('Post pubblicato. Ottimo lavoro!', () => savePost(before)); }
     },
     autoplan: () => autoPlan(),
+    'toggle-lit': () => { const L = litSet(); saveSettings({ lit: { ...L, on: !L.on } }); },
+    'lit-opt': (el) => { const L = litSet(); saveSettings({ lit: { ...L, [el.dataset.key]: !L[el.dataset.key] } }); },
+    'lit-remove': (el) => { const L = litSet(); saveSettings({ lit: { ...L, custom: (L.custom || []).filter((c) => c.id !== el.dataset.id) } }); },
+    'lit-post': (el) => { const d = el.dataset.date; openPost(null, { title: el.dataset.title, format: FORMAT[el.dataset.fmt] ? el.dataset.fmt : 'Altro', notes: el.dataset.idea, shots: (FORMAT[el.dataset.fmt]?.shots || []).join('\n'), pubDate: d >= today() ? d : '' }); },
     generate: () => openGenerate(),
     'ai-ideas': () => openAiIdeas(),
     'schedule-idea': (el) => openScheduleIdea(el.dataset.id),

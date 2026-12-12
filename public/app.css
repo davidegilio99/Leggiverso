@@ -159,6 +159,17 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 5px; }
 .dot-pub { background: var(--terra); } .dot-prep { background: var(--sage); } .dot-done { background: #c3b49c; }
+.dot-lit { background: transparent; border: 1.5px solid var(--terra-ink); box-sizing: border-box; }
+.day.sel .dot-lit { border-color: var(--on-accent); }
+.lit-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 12px; font-weight: 700; }
+.lit-toggle i { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin: 0; }
+.lit-toggle[aria-pressed="true"] { background: var(--terra-soft); border-color: var(--terra-soft); color: var(--terra-ink); }
+.lit { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 14px; background: var(--card); border: 1px dashed #c9b9a2; }
+.lit-k { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--terra-ink); }
+.lit-k .star { width: 11px; height: 11px; fill: var(--terra); }
+.lit b { font-size: 15px; }
+.lit-day { flex: none; width: 44px; height: 48px; border-radius: 12px; background: var(--terra-soft); color: var(--terra-ink); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+.lit-day b { font: 600 22px/1 var(--serif); } .lit-day small { font-size: 11px; font-weight: 700; margin-top: 2px; }
 .cal-head { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); }
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .day { height: 50px; border-radius: 13px; border: 2px solid transparent; background: var(--card); padding: 6px 0 0; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 14px; font-weight: 600; color: var(--ink); }

@@ -57,6 +57,10 @@ npm run dev        # http://localhost:8787
 
 Per le prove con Claude o il codice invito, copia `.dev.vars.example` in `.dev.vars`.
 
+## Date letterarie
+
+Il Piano mostra (attivabile) giornate del libro e fiere da `public/litdates.js`, più le date aggiunte dall'utente. Le fiere con date variabili vanno aggiornate ogni anno nell'elenco `EVENTS` (solo date confermate dagli organizzatori). Finiscono anche nel calendario del telefono, con avviso configurabile in Impostazioni › Notifiche.
+
 ## Promemoria
 
 In Impostazioni › *Collega al calendario del telefono* c'è il link personale `webcal://…`.
